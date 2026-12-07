@@ -109,18 +109,22 @@ export default function Dashboard({ preview }: { preview: boolean }) {
 
   const totals = useMemo(() => {
     const month = currentMonthKey(settings.timezone);
-    const monthPayments = payments.filter((payment) => !payment.voided_at && payment.paid_at.slice(0, 7) === month);
+    const monthPayments = payments.filter((payment) =>
+      !payment.voided_at && currentMonthKey(settings.timezone, new Date(payment.paid_at)) === month);
     const monthCharges = charges.filter((charge) => charge.charge_month.slice(0, 7) === month);
     return {
       expected: monthCharges.reduce((sum, charge) => sum + charge.amount, 0),
       collected: monthPayments.reduce((sum, payment) => sum + payment.amount, 0),
-      outstanding: tenants.reduce((sum, tenant) => sum + tenant.balance, 0),
+      outstanding: tenants.reduce((sum, tenant) => sum + Number(tenant.balance), 0),
       overdue: tenants.filter((tenant) => tenant.status === "overdue").length,
       receipts: monthPayments.length,
     };
   }, [charges, payments, settings.timezone, tenants]);
   const filteredTenants = tenants.filter((tenant) => `${tenant.full_name} ${tenant.unit_name} ${tenant.phone}`.toLowerCase().includes(query.toLowerCase()));
-  const pendingMessages = messages.filter((message) => message.status === "queued" || message.status === "failed");
+  const pendingMessages = messages
+    .filter((message) => message.status === "queued" || message.status === "failed")
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+    .slice(0, 5);
 
   const syncPaymentDrafts = useCallback(async () => {
     if (preview || !online || syncingDrafts || !paymentDrafts.length) return;
@@ -176,10 +180,10 @@ export default function Dashboard({ preview }: { preview: boolean }) {
       {online && paymentDrafts.length > 0 && <div className="system-banner sync"><Clock3 /> {syncingDrafts ? "Syncing offline payments…" : `${paymentDrafts.length} offline payment${paymentDrafts.length === 1 ? "" : "s"} waiting to sync`}<button onClick={() => void syncPaymentDrafts()} disabled={syncingDrafts}>Sync now</button></div>}
       {error && <div className="system-banner error"><AlertCircle /> Some records could not load: {error}</div>}
       <div className="content">
-        {tab === "today" ? <Today totals={totals} tenants={tenants} messages={messages} openModal={openModal} setTab={setTab} /> :
+        {tab === "today" ? <Today totals={totals} tenants={tenants} messages={pendingMessages} openModal={openModal} setTab={setTab} /> :
           tab === "tenants" ? <Tenants tenants={filteredTenants} query={query} setQuery={setQuery} openModal={openModal} /> :
           tab === "ledger" ? <Ledger payments={payments} preview={preview} onReversed={(payment) => { setPayments(payments.map((item) => item.id === payment.id ? { ...item, voided_at: new Date().toISOString(), void_reason: payment.void_reason } : item)); setTenants(tenants.map((tenant) => tenant.id === payment.tenant_id ? { ...tenant, balance: tenant.balance + payment.amount, status: "due" } : tenant)); }} /> :
-          tab === "messages" ? <Messages messages={messages} preview={preview}
+          tab === "messages" ? <Messages messages={pendingMessages} preview={preview}
             onStatusChange={(id, status) => setMessages((items) => items.map((message) => message.id === id ? { ...message, status } : message))}
             onDeleted={(id) => setMessages((items) => items.filter((message) => message.id !== id))} /> :
           tab === "reports" ? <MonthlyReport settings={settings} preview={preview} demoRecords={{ tenants, charges, payments }} /> :
@@ -206,10 +210,10 @@ function Today({ totals, tenants, messages, openModal, setTab }: { totals: { exp
   const attention = [...tenants].filter((tenant) => tenant.status !== "paid").sort((a, b) => (a.status === "overdue" ? -1 : 0) - (b.status === "overdue" ? -1 : 0));
   const progress = totals.expected ? Math.min(100, Math.round((totals.collected / totals.expected) * 100)) : 0;
   return <>
-    <section className="rent-cycle-hero"><div><span className="eyebrow light">THIS MONTH&apos;S RENT CYCLE</span><h2>{money(totals.collected)} collected</h2><p>{progress}% of {money(totals.expected)} expected · {totals.receipts} receipts issued</p></div><div className="cycle-progress"><strong>{progress}%</strong><div className="progress"><i style={{ width: `${progress}%` }} /></div></div></section>
-    <section className="metric-grid"><Metric icon={<CircleDollarSign />} label="Collected this month" value={money(totals.collected)} note="Confirmed payments only" tone="green" /><Metric icon={<WalletCards />} label="Expected rent" value={money(totals.expected)} note="This month’s charges" /><Metric icon={<AlertCircle />} label="Total outstanding" value={money(totals.outstanding)} note={`${totals.overdue} overdue tenants`} tone="amber" /><Metric icon={<MessageCircle />} label="Ready to send" value={String(messages.filter((message) => message.status === "queued" || message.status === "failed").length)} note="In WhatsApp outbox" /></section>
+    <section className="rent-cycle-hero"><div><span className="eyebrow light">THIS MONTH&apos;S RENT CYCLE</span><h2>{money(totals.collected)} collected</h2><p>{progress}% of {money(totals.expected)} expected · {totals.receipts} receipts issued</p><p>{money(Math.max(0, totals.expected - totals.collected))} left to meet this month&apos;s collection target</p></div><div className="cycle-progress"><strong>{progress}%</strong><div className="progress"><i style={{ width: `${progress}%` }} /></div></div></section>
+    <section className="metric-grid"><Metric icon={<CircleDollarSign />} label="Collected this month" value={money(totals.collected)} note="Confirmed payments only" tone="green" /><Metric icon={<WalletCards />} label="Expected rent" value={money(totals.expected)} note="This month’s charges" /><Metric icon={<AlertCircle />} label="Total outstanding" value={money(totals.outstanding)} note={`Unpaid charges across all months · ${totals.overdue} overdue`} tone="amber" /><Metric icon={<MessageCircle />} label="Ready to send" value={String(messages.length)} note="In WhatsApp outbox" /></section>
     <section className="today-grid"><div className="panel"><div className="panel-head"><div><h3>Today&apos;s attention list</h3><p>Start with overdue balances and promises.</p></div><button className="text-button" onClick={() => setTab("tenants")}>All tenants <ChevronRight /></button></div><div className="attention-list">{attention.slice(0, 6).map((tenant) => <article key={tenant.id}><span className="avatar">{initials(tenant.full_name)}</span><div className="person"><strong>{tenant.full_name}</strong><small>{tenant.unit_name} · Last paid {niceDate(tenant.last_payment_at)}</small></div><div className="balance"><strong>{money(tenant.balance)}</strong><StatusBadge status={tenant.status} /></div><div className="row-actions"><button className="small-action" onClick={() => openModal("detail", tenant.id)}>History</button><button className="small-action" onClick={() => openModal("payment", tenant.id)}>Record payment</button></div></article>)}{!attention.length && <Empty icon={<Check />} title="Everything is clear" text="No balances need attention today." />}</div></div>
-      <aside className="today-aside"><div className="panel quick-card"><h3>Quick actions</h3><button onClick={() => openModal("payment")}><ReceiptText /> Confirm payment <ChevronRight /></button><button onClick={() => openModal("promise")}><CalendarClock /> Add promise <ChevronRight /></button><button onClick={() => openModal("tenant")}><Users /> Add tenant <ChevronRight /></button></div><div className="panel outbox-snapshot"><MessageCircle /><div><strong>{messages.filter((message) => message.status === "queued" || message.status === "failed").length} messages waiting</strong><p>Review all prepared reminders from one guided queue.</p></div><button className="secondary full" onClick={() => setTab("messages")}>Open outbox</button></div></aside></section>
+      <aside className="today-aside"><div className="panel quick-card"><h3>Quick actions</h3><button onClick={() => openModal("payment")}><ReceiptText /> Confirm payment <ChevronRight /></button><button onClick={() => openModal("promise")}><CalendarClock /> Add promise <ChevronRight /></button><button onClick={() => openModal("tenant")}><Users /> Add tenant <ChevronRight /></button></div><div className="panel outbox-snapshot"><MessageCircle /><div><strong>{messages.length} messages waiting</strong><p>Review the current batch in the outbox.</p></div><button className="secondary full" onClick={() => setTab("messages")}>Open outbox</button></div></aside></section>
   </>;
 }
 
@@ -292,10 +296,7 @@ function Messages({ messages, preview, onStatusChange, onDeleted }: {
       {deletingId === message.id ? "Deleting…" : "Delete"}
     </button>;
   }
-  const pending = messages
-    .filter((message) => message.status === "queued" || message.status === "failed")
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-    .slice(0, 5);
+  const pending = messages;
   const [queue, setQueue] = useState<MessageRow[]>([]); const [index, setIndex] = useState<number | null>(null); const [opened, setOpened] = useState(false);
   const current = index === null ? null : queue[index]; const complete = index !== null && index >= queue.length;
   function openMessage(message: MessageRow) { const url = createWhatsAppUrl(message.phone, message.body); if (!url) return toast.error("Invalid WhatsApp number"); const popup = window.open(url, "_blank"); if (!popup) return toast.error("Allow pop-ups to open WhatsApp"); setOpened(true); }
