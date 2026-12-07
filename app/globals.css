@@ -342,6 +342,12 @@ td { padding:15px 12px; border-bottom:1px solid #edf0ee; color:#4f5d55; }
 .report-balances { grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); }
 .report-table-wrap { overflow-x:auto; }
 .report-table-wrap th,.report-table-wrap td { white-space:nowrap; }
+.records-page .message-delete {
+  color:#8f2828;
+  background:#fff4f4;
+  border:1px solid #ebcaca;
+}
+.records-page .message-delete:hover:not(:disabled) { background:#ffe5e5; }
 @media (max-width:520px) {
   .tenant-statement { margin-inline:14px; padding:12px; }
   .statement-table { font-size:12px; }

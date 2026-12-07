@@ -179,7 +179,9 @@ export default function Dashboard({ preview }: { preview: boolean }) {
         {tab === "today" ? <Today totals={totals} tenants={tenants} messages={messages} openModal={openModal} setTab={setTab} /> :
           tab === "tenants" ? <Tenants tenants={filteredTenants} query={query} setQuery={setQuery} openModal={openModal} /> :
           tab === "ledger" ? <Ledger payments={payments} preview={preview} onReversed={(payment) => { setPayments(payments.map((item) => item.id === payment.id ? { ...item, voided_at: new Date().toISOString(), void_reason: payment.void_reason } : item)); setTenants(tenants.map((tenant) => tenant.id === payment.tenant_id ? { ...tenant, balance: tenant.balance + payment.amount, status: "due" } : tenant)); }} /> :
-          tab === "messages" ? <Messages messages={messages} preview={preview} onStatusChange={(id, status) => setMessages(messages.map((message) => message.id === id ? { ...message, status } : message))} /> :
+          tab === "messages" ? <Messages messages={messages} preview={preview}
+            onStatusChange={(id, status) => setMessages((items) => items.map((message) => message.id === id ? { ...message, status } : message))}
+            onDeleted={(id) => setMessages((items) => items.filter((message) => message.id !== id))} /> :
           tab === "reports" ? <MonthlyReport settings={settings} preview={preview} demoRecords={{ tenants, charges, payments }} /> :
           <SettingsPanel preview={preview} profile={profile} settings={settings} onSaved={(nextProfile, nextSettings) => { setProfile(nextProfile); setSettings(nextSettings); }} />}
       </div>
@@ -252,13 +254,50 @@ function ReversePaymentButton({ payment, preview, onReversed }: { payment: Payme
   return <span className="reverse-inline"><input aria-label={`Reason for reversing ${payment.receipt_number}`} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason" /><button className="small-action danger-action" onClick={() => void reverse()} disabled={saving}>{saving ? "Saving…" : "Confirm"}</button><button className="small-action" onClick={() => setEditing(false)}>Cancel</button></span>;
 }
 
-function Messages({ messages, preview, onStatusChange }: { messages: MessageRow[]; preview: boolean; onStatusChange: (id: string, status: MessageRow["status"]) => void }) {
+function Messages({ messages, preview, onStatusChange, onDeleted }: {
+  messages: MessageRow[];
+  preview: boolean;
+  onStatusChange: (id: string, status: MessageRow["status"]) => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deleting = useRef(false);
+
+  async function deleteMessage(message: MessageRow) {
+    if (deleting.current || !window.confirm(`Delete this message for ${message.tenant_name} from RentLens? Any copy already sent in WhatsApp will stay there.`)) return;
+    deleting.current = true;
+    setDeletingId(message.id);
+    try {
+      if (!preview) {
+        const supabase = createClient();
+        if (!supabase) throw new Error("RentLens could not connect to Supabase.");
+        const { data, error } = await supabase.from("message_log").delete()
+          .eq("id", message.id).select("id").maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("RentLens could not verify the deletion. Refresh and try again.");
+      }
+      onDeleted(message.id);
+      toast.success("Message deleted from RentLens");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete the message.");
+    } finally {
+      deleting.current = false;
+      setDeletingId(null);
+    }
+  }
+
+  function deleteButton(message: MessageRow) {
+    return <button type="button" className="small-action message-delete" disabled={deletingId !== null}
+      aria-label={`Delete message for ${message.tenant_name}`} onClick={() => void deleteMessage(message)}>
+      {deletingId === message.id ? "Deleting…" : "Delete"}
+    </button>;
+  }
   const pending = messages.filter((message) => message.status === "queued" || message.status === "failed");
   const [queue, setQueue] = useState<MessageRow[]>([]); const [index, setIndex] = useState<number | null>(null); const [opened, setOpened] = useState(false);
   const current = index === null ? null : queue[index]; const complete = index !== null && index >= queue.length;
   function openMessage(message: MessageRow) { const url = createWhatsAppUrl(message.phone, message.body); if (!url) return toast.error("Invalid WhatsApp number"); const popup = window.open(url, "_blank"); if (!popup) return toast.error("Allow pop-ups to open WhatsApp"); setOpened(true); }
   async function confirm() { if (!current) return; if (!preview) { const { error } = await createClient()!.from("message_log").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", current.id); if (error) return toast.error(error.message); } onStatusChange(current.id, "sent"); setIndex((value) => (value ?? 0) + 1); setOpened(false); }
-  return <><section className="panel page-panel records-page"><div className="panel-head"><div><h2>WhatsApp outbox</h2><p>One guided button for every reminder that is ready.</p></div><button className="primary" disabled={!pending.length} onClick={() => { setQueue(pending); setIndex(0); setOpened(false); }}><Send /> Send all ({pending.length})</button></div><div className="outbox-clear"><Check /> RentLens prepares messages. You remain in control of the final WhatsApp send.</div><div className="desktop-records responsive-table"><table><thead><tr><th>Tenant</th><th>Message</th><th>Type</th><th>Status</th><th /></tr></thead><tbody>{messages.map((message) => <tr key={message.id}><td><strong>{message.tenant_name}</strong><small className="cell-note">{message.phone}</small></td><td className="message-preview">{message.body}</td><td className="capitalize">{message.type.replace("_", " ")}</td><td><StatusBadge status={message.status} /></td><td><button className="small-action whatsapp-action" onClick={() => openMessage(message)}>Open</button></td></tr>)}</tbody></table></div><div className="mobile-records">{messages.map((message) => <article className="record-card message-card" key={message.id}><div><strong>{message.tenant_name}</strong><StatusBadge status={message.status} /></div><p>{message.body}</p>{message.failure_reason && <small className="inline-error">{message.failure_reason}</small>}<button onClick={() => openMessage(message)}><MessageCircle /> Review in WhatsApp</button></article>)}</div></section>
+  return <><section className="panel page-panel records-page"><div className="panel-head"><div><h2>WhatsApp outbox</h2><p>One guided button for every reminder that is ready.</p></div><button className="primary" disabled={!pending.length || deletingId !== null} onClick={() => { setQueue(pending); setIndex(0); setOpened(false); }}><Send /> Send all ({pending.length})</button></div><div className="outbox-clear"><Check /> RentLens prepares messages. You remain in control of the final WhatsApp send.</div><div className="desktop-records responsive-table"><table><thead><tr><th>Tenant</th><th>Message</th><th>Type</th><th>Status</th><th /></tr></thead><tbody>{messages.map((message) => <tr key={message.id}><td><strong>{message.tenant_name}</strong><small className="cell-note">{message.phone}</small></td><td className="message-preview">{message.body}</td><td className="capitalize">{message.type.replace("_", " ")}</td><td><StatusBadge status={message.status} /></td><td><div className="row-actions"><button className="small-action whatsapp-action" onClick={() => openMessage(message)}>Open</button>{deleteButton(message)}</div></td></tr>)}</tbody></table></div><div className="mobile-records">{messages.map((message) => <article className="record-card message-card" key={message.id}><div><strong>{message.tenant_name}</strong><StatusBadge status={message.status} /></div><p>{message.body}</p>{message.failure_reason && <small className="inline-error">{message.failure_reason}</small>}<div className="row-actions"><button onClick={() => openMessage(message)}><MessageCircle /> Review in WhatsApp</button>{deleteButton(message)}</div></article>)}</div></section>
     {index !== null && <ModalShell title={complete ? "Outbox reviewed" : `Message ${index + 1} of ${queue.length}`} close={() => setIndex(null)}>{complete ? <div className="queue-complete"><span><Check /></span><h3>All messages reviewed</h3><p>Skipped messages remain in the outbox for later.</p><button className="primary full" onClick={() => setIndex(null)}>Done</button></div> : current && <div className="queue-body"><div className="queue-progress"><i style={{ width: `${((index + 1) / queue.length) * 100}%` }} /></div><div className="queue-person"><span className="avatar">{initials(current.tenant_name)}</span><div><strong>{current.tenant_name}</strong><small>{current.phone}</small></div></div><div className="queue-message"><span>Prepared message</span><p>{current.body}</p></div>{!opened ? <button className="primary full" onClick={() => openMessage(current)}><MessageCircle /> Open in WhatsApp</button> : <button className="primary full" onClick={confirm}><Check /> Sent — next message</button>}<button className="secondary full" onClick={() => { setIndex(index + 1); setOpened(false); }}>Skip for now</button></div>}</ModalShell>}
   </>;
 }
