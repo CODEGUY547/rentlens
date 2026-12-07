@@ -8,6 +8,8 @@ import {
   Plus, ReceiptText, Search, Send, Settings, Users, WalletCards, WifiOff, X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { TenantStatement } from "./tenant-statement";
+import { MonthlyReport } from "./monthly-report";
 import { createClient } from "@/lib/supabase/client";
 import { demoCharges, demoMessages, demoPayments, demoTenants } from "@/lib/demo-data";
 import { createReminderMessage, createWhatsAppUrl } from "@/lib/manual-whatsapp";
@@ -15,7 +17,7 @@ import { allocatePayment, currentMonthKey, formatRentPeriod, localDateISO } from
 import { addPaymentDraft, readPaymentDrafts, writePaymentDrafts } from "@/lib/offline-payments";
 import type { ChargeRow, LandlordProfile, LandlordSettings, MessageRow, OfflinePaymentDraft, PaymentRow, TenantRow, TenantStatus } from "@/lib/types";
 
-type Tab = "today" | "tenants" | "ledger" | "messages" | "settings";
+type Tab = "today" | "tenants" | "ledger" | "messages" | "reports" | "settings";
 type Modal = "tenant" | "payment" | "promise" | "detail" | null;
 
 const nav: { id: Tab; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
@@ -23,6 +25,7 @@ const nav: { id: Tab; label: string; icon: React.ComponentType<{ size?: number }
   { id: "tenants", label: "Tenants & units", icon: Users },
   { id: "ledger", label: "Rent ledger", icon: WalletCards },
   { id: "messages", label: "WhatsApp outbox", icon: MessageCircle },
+  { id: "reports", label: "Monthly reports", icon: ReceiptText },
   { id: "settings", label: "Setup", icon: Settings },
 ];
 
@@ -177,12 +180,22 @@ export default function Dashboard({ preview }: { preview: boolean }) {
           tab === "tenants" ? <Tenants tenants={filteredTenants} query={query} setQuery={setQuery} openModal={openModal} /> :
           tab === "ledger" ? <Ledger payments={payments} preview={preview} onReversed={(payment) => { setPayments(payments.map((item) => item.id === payment.id ? { ...item, voided_at: new Date().toISOString(), void_reason: payment.void_reason } : item)); setTenants(tenants.map((tenant) => tenant.id === payment.tenant_id ? { ...tenant, balance: tenant.balance + payment.amount, status: "due" } : tenant)); }} /> :
           tab === "messages" ? <Messages messages={messages} preview={preview} onStatusChange={(id, status) => setMessages(messages.map((message) => message.id === id ? { ...message, status } : message))} /> :
+          tab === "reports" ? <MonthlyReport settings={settings} preview={preview} demoRecords={{ tenants, charges, payments }} /> :
           <SettingsPanel preview={preview} profile={profile} settings={settings} onSaved={(nextProfile, nextSettings) => { setProfile(nextProfile); setSettings(nextSettings); }} />}
       </div>
     </section>
     <nav className="mobile-bottom-nav" aria-label="Main navigation">{nav.slice(0, 4).map((item) => <button key={item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}><item.icon size={20} /><span>{item.id === "ledger" ? "Ledger" : item.id === "messages" ? "Outbox" : item.label}</span></button>)}</nav>
     {modal && <ModalShell title={modal === "tenant" ? "Add tenant & unit" : modal === "payment" ? "Confirm a rent payment" : modal === "promise" ? "Record a payment promise" : "Tenant history"} close={() => setModal(null)}>
       {modal === "tenant" ? <TenantForm preview={preview} onCreated={(tenant) => { setTenants([...tenants, tenant]); setModal(null); }} /> : modal === "payment" ? <PaymentForm tenants={tenants} charges={charges} payments={payments} selected={selectedTenant} preview={preview} online={online} onDrafted={(drafts) => { setPaymentDrafts(drafts); setModal(null); }} onPaid={(payment, tenantId, balance) => { setPayments([payment, ...payments]); setTenants(tenants.map((tenant) => tenant.id === tenantId ? { ...tenant, balance, status: balance === 0 ? "paid" : "partial", last_payment_at: payment.paid_at } : tenant)); setModal(null); setTab("ledger"); }} /> : modal === "promise" ? <PromiseForm tenants={tenants} selected={selectedTenant} preview={preview} onSaved={(tenantId, date) => { setTenants(tenants.map((tenant) => tenant.id === tenantId ? { ...tenant, promise_date: date, status: "promised" } : tenant)); setModal(null); }} /> : <TenantDetail tenant={tenants.find((tenant) => tenant.id === selectedTenant)} payments={payments} charges={charges} messages={messages} preview={preview} onPayment={() => openModal("payment", selectedTenant)} />}
+      {modal === "detail" && selectedTenant && <TenantStatement
+        key={selectedTenant}
+        tenantId={selectedTenant}
+        tenantName={tenants.find((tenant) => tenant.id === selectedTenant)?.full_name ?? "Tenant"}
+        unit={tenants.find((tenant) => tenant.id === selectedTenant)?.unit_name ?? ""}
+        businessName={profile.business_name}
+        settings={settings}
+        preview={preview}
+      />}
     </ModalShell>}
   </main>;
 }

@@ -317,6 +317,48 @@ td { padding:15px 12px; border-bottom:1px solid #edf0ee; color:#4f5d55; }
 }
 
 /* RentLens product upgrade */
+.modal:has(.tenant-statement) { display:flex; flex-direction:column; }
+.tenant-statement { order:-1; margin:16px 25px 0; padding:16px; border:1px solid #cfe2d5; border-radius:14px; background:#f6faf7; }
+.modal:has(.tenant-statement)>header { order:-2; }
+.statement-toolbar,.statement-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.statement-toolbar h3 { display:flex; align-items:center; gap:8px; margin:0; color:#17472e; font-size:15px; }
+.statement-actions input { min-height:40px; padding:6px 8px; border:1px solid #b9ccbf; border-radius:8px; background:white; color:#173426; font:inherit; }
+.statement-document { margin-top:16px; }
+.statement-identity h4 { font-size:20px; margin:4px 0; }
+.statement-identity p,.statement-note,.statement-table small { color:#4c6455; font-size:12px; }
+.statement-identity p { margin:0; }
+.statement-balances { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0; }
+.statement-balances>div { min-width:0; padding:10px; border-radius:8px; background:#e5f0e8; }
+.statement-balances dt { font-size:12px; color:#365748; }
+.statement-balances dd { margin:4px 0 0; font-weight:800; overflow-wrap:anywhere; }
+.statement-table { width:100%; border-collapse:collapse; font-size:13px; }
+.statement-table th,.statement-table td { padding:9px 4px; border-bottom:1px solid #cfddd3; text-align:right; overflow-wrap:anywhere; }
+.statement-table th:first-child { text-align:left; }
+.statement-table small { display:block; margin-top:3px; }
+.statement-note { margin-bottom:0; }
+.report-filters { justify-content:flex-start; margin:14px 0; }
+.report-filters label { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; }
+.report-filters select { min-height:40px; padding:6px 8px; border:1px solid #b9ccbf; border-radius:8px; background:white; color:#173426; font:inherit; }
+.report-balances { grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); }
+.report-table-wrap { overflow-x:auto; }
+.report-table-wrap th,.report-table-wrap td { white-space:nowrap; }
+@media (max-width:520px) {
+  .tenant-statement { margin-inline:14px; padding:12px; }
+  .statement-table { font-size:12px; }
+}
+@media print {
+  body:has(.statement-document) * { visibility:hidden; }
+  body:has(.statement-document) main,
+  .modal-backdrop:has(.statement-document),
+  .modal:has(.statement-document) { display:block; position:static; overflow:visible; height:auto; max-height:none; width:auto; padding:0; background:white; box-shadow:none; }
+  main:has(.statement-document)>:not(.modal-backdrop),
+  .modal:has(.statement-document)>:not(.tenant-statement),
+  .statement-toolbar { display:none; }
+  .tenant-statement:has(.statement-document) { margin:0; padding:15mm; border:0; background:white; }
+  .statement-document,.statement-document * { visibility:visible !important; }
+  .statement-document::before { content:"Monthly tenant statement"; display:block; font-size:24px; font-weight:700; margin-bottom:16px; }
+  .statement-table tr { break-inside:avoid; }
+}
 .business-chip { margin:24px 6px 0; padding:12px; border:1px solid var(--line); border-radius:12px; display:flex; gap:10px; align-items:center; background:#fff; }
 .business-chip>span { width:32px; height:32px; display:grid; place-items:center; border-radius:9px; background:#edf5f0; color:var(--green); font-size:11px; font-weight:800; }
 .business-chip div { min-width:0; display:flex; flex-direction:column; }
